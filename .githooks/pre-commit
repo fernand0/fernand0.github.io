@@ -1,9 +1,29 @@
 #!/bin/bash
-# Revisa los archivos .md que se van a enviar en el commit
-for file in $(git diff --cached --name-only | grep '\.md$'); do
-    python3 -c "import yaml; yaml.safe_load(open('$file').read().split('---')[1])" 2>/dev/null
-    if [ $? -ne 0 ]; then
-        echo "Error de sintaxis YAML en: $file"
-        exit 1
+# Revisa el front matter YAML de los archivos .md añadidos o modificados en el commit
+
+git diff --cached --name-only --diff-filter=ACM -z | while IFS= read -r -d '' file; do
+    if [[ "$file" == *.md ]]; then
+        python3 - "$file" << 'EOF'
+import sys, yaml
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    content = f.read()
+
+# Solo validar si el archivo empieza con bloque front matter '---'
+if content.startswith("---\n") or content.startswith("---\r\n"):
+    parts = content.split("---", 2)
+    if len(parts) < 3:
+        print(f"Error: bloque YAML sin cerrar ('---') en {path}")
+        sys.exit(1)
+    try:
+        yaml.safe_load(parts[1])
+    except yaml.YAMLError as e:
+        print(f"Error de sintaxis YAML en {path}:\n{e}")
+        sys.exit(1)
+EOF
+        if [ $? -ne 0 ]; then
+            exit 1
+        fi
     fi
 done
